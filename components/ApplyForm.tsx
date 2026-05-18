@@ -33,6 +33,38 @@ export default function ApplyForm() {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error ?? `Request failed (${res.status})`);
       }
+
+      // Read the server-generated event_id and fire the Meta Pixel `Lead`
+      // event with the SAME id the server already used for server-side CAPI.
+      // Meta dedupes on (event_id, event_name, action_source) so the two
+      // signals collapse into one conversion → cleaner attribution + better
+      // EMQ. The honeypot path returns no event_id; we skip Pixel for those.
+      const body: { ok?: boolean; event_id?: string } = await res
+        .json()
+        .catch(() => ({}));
+
+      if (
+        body.event_id &&
+        typeof window !== "undefined" &&
+        typeof window.fbq === "function"
+      ) {
+        try {
+          window.fbq(
+            "track",
+            "Lead",
+            {
+              content_name: "creator_apply",
+              currency: "USD",
+              value: 0,
+            },
+            { eventID: body.event_id },
+          );
+        } catch {
+          // Pixel call failure must not break the user's success flow.
+          // Server-side CAPI has already fired anyway — conversion captured.
+        }
+      }
+
       setStatus("ok");
     } catch (err) {
       setStatus("error");
